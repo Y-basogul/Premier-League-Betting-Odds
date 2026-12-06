@@ -3,7 +3,7 @@ import copy
 import numpy as np
 import pandas as pd
 import matplotlib
-matplotlib.use("Agg")  # Saves PNG charts cleanly in the background without pop-up windows
+matplotlib.use("Agg")  
 import matplotlib.pyplot as plt
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import log_loss
@@ -11,21 +11,18 @@ import torch
 import torch.nn as nn
 import optuna
 
-torch.set_num_threads(1)  # Fixes macOS multi-thread slowdown on small tabular networks (5x-10x faster)
+torch.set_num_threads(1)  
 
-# Silence Optuna's per-trial spam and lock random seeds for reproducibility
+
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 torch.manual_seed(42)
 np.random.seed(42)
 
-# Output folder for all CSV tables and PNG charts
+
 results_dir = "/Users/ybasogul/Desktop/Projects/Sports Betting Odds/Results"
 os.makedirs(results_dir, exist_ok=True)
 
 
-# =========================================================================
-# STEP 1 & 2: LOAD DATA, CHRONOLOGICAL SPLIT (70/15/15), & LEAK-FREE SCALING
-# =========================================================================
 df = pd.read_csv("/Users/ybasogul/Desktop/Projects/Sports Betting Odds/footy_data_prep_is_done.csv")
 df = df.sort_values("Match_ID").reset_index(drop=True)
 
@@ -44,15 +41,15 @@ fundamental_cols = [
     "H_Goals_For", "H_Goals_Ag", "A_Goals_For", "A_Goals_Ag"
 ]
 
-cols_A = fundamental_cols                # 29 features (blind to today's odds)
-cols_B = market_cols + fundamental_cols  # 32 features (market-anchored)
+cols_A = fundamental_cols               
+cols_B = market_cols + fundamental_cols  
 
 train_end = 2275  
 val_end   = 2762  
 
 train_df = df.iloc[:train_end].copy()
 val_df   = df.iloc[train_end:val_end].copy()
-test_df  = df.iloc[val_end:].copy()        # All 788 out-of-sample matches (488 + 170 + 130)
+test_df  = df.iloc[val_end:].copy()       
 
 train_df = df.iloc[:train_end].copy()
 val_df   = df.iloc[train_end:val_end].copy()
@@ -74,9 +71,8 @@ X_val_B   = scaler_B.transform(val_df[cols_B])
 X_test_B  = scaler_B.transform(test_df[cols_B])
 
 
-# =========================================================================
-# STEP 3: DEFINE TABULAR NEURAL NETWORK & FAST TRAINING LOOP
-# =========================================================================
+
+
 class TabularMLP(nn.Module):
     def __init__(self, input_dim, hidden_dims, dropout_rate, activation_name="GELU"):
         super().__init__()
@@ -90,7 +86,7 @@ class TabularMLP(nn.Module):
             layers.append(nn.Dropout(dropout_rate))
             prev_dim = h_dim
 
-        layers.append(nn.Linear(prev_dim, 3))  # Raw logits: [Home, Draw, Away]
+        layers.append(nn.Linear(prev_dim, 3))  
         self.net = nn.Sequential(*layers)
 
     def forward(self, x):
@@ -145,9 +141,8 @@ def train_and_eval_trial(X_tr_t, y_tr_t, X_va_t, y_va_t, params):
     return model, best_val_loss
 
 
-# =========================================================================
-# STEP 4: BAYESIAN HYPERPARAMETER OPTIMIZATION (OPTUNA)
-# =========================================================================
+
+#Hyperparater Optimization
 def run_optuna_study(model_name, X_tr, y_tr, X_va, y_va, n_trials=50):
     print(f"\nStarting Optuna search for {model_name} ({n_trials} trials)...")
     X_tr_t = torch.tensor(X_tr, dtype=torch.float32)
@@ -202,9 +197,8 @@ best_model_A, val_loss_A = run_optuna_study("Model A (Fundamental 29)", X_train_
 best_model_B, val_loss_B = run_optuna_study("Model B (Market-Anchored 32)", X_train_B, y_train, X_val_B, y_val, n_trials=50)
 
 
-# =========================================================================
-# STEP 5: TEST SET BENCHMARK, FEATURE IMPORTANCE, & BETTING SIMULATION
-# =========================================================================
+
+
 def predict_probs(model, X_data):
     model.eval()
     with torch.no_grad():
@@ -363,7 +357,7 @@ for edge in [0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1]:
 
 summary_df = pd.DataFrame(summary_rows)
 
-# Export match-level predictions CSV
+
 pred_export = test_df[["Date", "HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A", "PSCH", "PSCD", "PSCA", "Prob_H", "Prob_D", "Prob_A"]].copy()
 pred_export["ModelA_H"], pred_export["ModelA_D"], pred_export["ModelA_A"] = probs_test_A[:, 0], probs_test_A[:, 1], probs_test_A[:, 2]
 pred_export["ModelB_H"], pred_export["ModelB_D"], pred_export["ModelB_A"] = probs_test_B[:, 0], probs_test_B[:, 1], probs_test_B[:, 2]
@@ -371,7 +365,7 @@ pred_export["Blend_H"],  pred_export["Blend_D"],  pred_export["Blend_A"]  = prob
 pred_export.to_csv(os.path.join(results_dir, "test_predictions_and_odds.csv"), index=False)
 
 
-#extra sharp chart
+
 prefix_map = {
     "Model A (Fundamental 29)": "ModelA",
     "Model B (Market-Anchored 32)": "ModelB",
@@ -417,7 +411,7 @@ summary_df["Max_Drawdown_Units"] = max_dds
 summary_df["Sharpe_Ratio"] = sharpes
 summary_df.to_csv(os.path.join(results_dir, "model_comparison_summary.csv"), index=False)
 
-# Save standalone Sharpe Ratio chart into results_dir
+
 plt.style.use("seaborn-v0_8-whitegrid")
 plot_df = summary_df[summary_df["Bets_Placed"] > 0].copy()
 edges = ["2%", "3%", "4%", "5%", "6%", "8%", "10%"]
@@ -464,12 +458,12 @@ plt.tight_layout()
 plt.savefig(os.path.join(results_dir, "5_sharpe_ratio_comparison.png"))
 plt.close()
 
-# =========================================================================
-# STEP 6: GENERATE & SAVE PNG VISUALIZATIONS
-# =========================================================================
+
+
+
 plt.style.use("seaborn-v0_8-whitegrid")
 
-# Chart 1: Test Log-Loss Comparison
+
 fig, ax = plt.subplots(figsize=(9, 5))
 labels = ["Market Baseline\n(Opening Odds)", "Model A\n(29 Fundamental)", "Model B\n(32 Market-Anchored)", "50/50 Blend\n(A + B)"]
 losses = [test_loss_mkt, test_loss_A, test_loss_B, test_loss_blend]
@@ -487,7 +481,7 @@ plt.tight_layout()
 plt.savefig(os.path.join(results_dir, "1_logloss_comparison.png"), dpi=300)
 plt.close()
 
-# Chart 2: Top 15 Feature Importances (Model A vs Model B)
+
 fig, axes = plt.subplots(1, 2, figsize=(15, 7))
 
 top_A = imp_A.head(15).iloc[::-1]
@@ -506,7 +500,8 @@ plt.tight_layout()
 plt.savefig(os.path.join(results_dir, "2_feature_importance_top15.png"), dpi=300)
 plt.close()
 
-# Chart 3: Cumulative Profit Trajectory (Edge > 6%)
+
+
 fig, ax = plt.subplots(figsize=(10, 5))
 for m_name, color in [
     ("Model A (Fundamental 29)", "#1f77b4"),
@@ -530,7 +525,8 @@ plt.tight_layout()
 plt.savefig(os.path.join(results_dir, "3_cumulative_bankroll_6pct_edge.png"), dpi=300)
 plt.close()
 
-# Chart 4: Probability Calibration Curve (Reliability Diagram)
+
+
 fig, ax = plt.subplots(figsize=(7, 7))
 ax.plot([0, 1], [0, 1], "k--", label="Perfect Calibration")
 
