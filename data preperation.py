@@ -244,7 +244,8 @@ team_games['Rest_Days'] = (
     team_games.groupby('Team')['Date']
     .diff()
     .dt.days
-    .fillna(7)          
+    .fillna(7)
+    .clip(upper=14)
 )
 
 
